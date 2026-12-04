@@ -10,7 +10,7 @@ import asyncio
 from datetime import date, datetime
 import pytz
 from aiohttp import web
-from database.ia_filterdb import Media, Media2
+from database.ia_filterdb import Media, Media2, ALL_MEDIA
 from database.users_chats_db import db
 from info import *
 from utils import temp
@@ -59,10 +59,10 @@ async def dreamxbotz_start():
     b_users, b_chats = await db.get_banned()
     temp.BANNED_USERS = b_users
     temp.BANNED_CHATS = b_chats
-    await Media.ensure_indexes()
+    for _m in ALL_MEDIA:
+        await _m.ensure_indexes()
     if MULTIPLE_DB:
-        await Media2.ensure_indexes()
-        print("Multiple Database Mode On. Now Files Will Be Save In Second DB If First DB Is Full")
+        print(f"Multiple Database Mode On ({len(ALL_MEDIA)} DBs). Files Will Be Saved In The Next DB When The Current One Is Full")
     else:
         print("Single DB Mode On ! Files Will Be Save In First Database")
     me = await dreamxbotz.get_me()
