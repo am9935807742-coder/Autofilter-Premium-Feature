@@ -80,6 +80,11 @@ COLLECTION_NAME = environ.get('COLLECTION_NAME', 'royal_files') # Collection nam
 # If MULTIPLE_DB Is True Then Fill DATABASE_URI2 Value Else You Will Get Error.
 MULTIPLE_DB = is_enabled(os.environ.get('MULTIPLE_DB', "False"), False) # Type True For Turn On MULTIPLE DB FUNTION 
 DATABASE_URI2 = environ.get('DATABASE_URI2', "")  # MongoDB URI for the second database (if MULTIPLE_DB is True)
+# Extra databases (optional). Only used when MULTIPLE_DB is True AND the URI is filled. Leave empty to skip.
+DATABASE_URI3 = environ.get('DATABASE_URI3', "")  # MongoDB URI for the third database
+DATABASE_URI4 = environ.get('DATABASE_URI4', "")  # MongoDB URI for the fourth database
+DATABASE_URI5 = environ.get('DATABASE_URI5', "")  # MongoDB URI for the fifth database
+DATABASE_URI6 = environ.get('DATABASE_URI6', "")  # MongoDB URI for the sixth database
 # ============================
 # Movie Notification & Update Settings
 # ============================
@@ -270,6 +275,12 @@ if MULTIPLE_DB == False:
 else:
     DATABASE_URI = DATABASE_URI
     DATABASE_URI2 = DATABASE_URI2
+
+# Extra DB list (3rd onwards): empty unless MULTIPLE_DB is True and the URI is set
+EXTRA_DATABASE_URIS = [
+    _u.strip() for _u in (DATABASE_URI3, DATABASE_URI4, DATABASE_URI5, DATABASE_URI6)
+    if _u and _u.strip()
+] if MULTIPLE_DB else []
 
 # ============================
 # Logs Configuration
