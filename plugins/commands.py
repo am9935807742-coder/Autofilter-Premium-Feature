@@ -9,10 +9,10 @@ import string
 import pytz
 from .pmfilter import auto_filter 
 from Script import script
-from datetime import datetime
+from datetime import datetime, timedelta
 from database.refer import referdb
 from database.config_db import mdb
-from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup, Message, ReplyKeyboardMarkup
+from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup, Message, ReplyKeyboardMarkup, InputMediaPhoto
 from pyrogram import Client, filters, enums
 from pyrogram.errors import FloodWait, ChatAdminRequired, UserNotParticipant
 from database.ia_filterdb import Media, Media2, get_file_details, unpack_new_file_id, get_bad_files, delete_by_file_id, delete_by_meta
@@ -28,6 +28,186 @@ logger = logging.getLogger(__name__)
 
 TIMEZONE = "Asia/Kolkata"
 BATCH_FILES = {}
+
+# ================== EDIT YOUR LINKS HERE ==================
+MOVIE_UPDATE_LINK = "https://t.me/+WZltFInOfgMxZWZl"
+MOVIE_GROUP_LINK = "https://t.me/+MH6utXgdidBiODJl"
+BACKUP_CHANNEL_LINK = "https://t.me/+vxeQqgKMVCQ5Mzk1"
+CONTACT_LINK = "https://t.me/Harshit_25_8"
+BOT_NAME_DISPLAY = "KKS COMMUNITY"
+DEVELOPER_NAME = "Harshit"
+BOT_SERVER_NAME = "Koyeb"
+BUILD_VERSION = "v1.0"
+UPI_ID = "ajayx10@fam"
+QR_CODE_IMAGE = "https://i.ibb.co/jYpQKLx/photo-2026-12-03-13-00-30-7715061964396822536.jpg"
+# ============================================================
+
+PREMIUM_PLANS = [
+    {"title": "FREE TRIAL", "emoji": "🎉", "duration": "ONLY FOR 5 MINUTES", "price": None,
+     "extra": ["No need to open links", "Multi-player streaming links", "Ad-free experience"],
+     "btn": "🔑 Click here to get Free Trial"},
+    {"title": "BRONZE PLAN", "emoji": "🥉", "duration": "7 DAYS", "price": "15₹", "extra": [],
+     "btn": "🔑 Click here to Buy Premium"},
+    {"title": "SILVER PLAN", "emoji": "🥈", "duration": "15 DAYS", "price": "25₹", "extra": [],
+     "btn": "🔑 Click here to Buy Premium"},
+    {"title": "GOLD PLAN", "emoji": "🥇", "duration": "30 DAYS", "price": "45₹", "extra": [],
+     "btn": "🔑 Click here to Buy Premium"},
+    {"title": "PLATINUM PLAN", "emoji": "🏅", "duration": "45 DAYS", "price": "60₹", "extra": [],
+     "btn": "🔑 Click here to Buy Premium"},
+    {"title": "DIAMOND PLAN", "emoji": "💎", "duration": "60 DAYS", "price": "80₹", "extra": [],
+     "btn": "🔑 Click here to Buy Premium"},
+    {"title": "OTHER PLAN", "emoji": "🏆", "duration": "CUSTOMISED DAYS ACCORDING TO DAYS YOU CHOOSE", "price": None,
+     "extra": ["If you want a new plan apart from the given plan, then you can talk to our Owner "
+                "directly by clicking on the Contact button given below."],
+     "btn": "📇 Contact Owner To Know More"},
+]
+
+def get_premium_page_text(page, user_mention):
+    p = PREMIUM_PLANS[page - 1]
+    text = f"👋 ʜᴇʏ {user_mention},\n\n"
+    text += f"{p['emoji']} <u>{p['title']}</u>\n"
+    text += f"⏰ {p['duration']}\n"
+    if p["price"]:
+        text += f"💵 PLAN PRICE ➤ {p['price']}\n"
+    for line in p["extra"]:
+        text += f"▫️ {line}\n"
+    text += "\n➤ Use /plan to see all our plans at once.\n"
+    text += "➤ Check your active plan by using : /myplan"
+    return text
+
+PREMIUM_MAIN_TEXT = (
+    "👋 <b>ʜᴇʏ {mention} 👑,</b>\n\n"
+    "🎁 <b><u>PREMIUM ꜰEATURES</u> :</b>\n\n"
+    "🩸 <b>NO NEED TO VERIFY</b>\n"
+    "🩸 <b>DIRECT FILES</b>\n"
+    "🩸 <b>HIGH-SPEED DOWNLOAD LINK</b>\n"
+    "🩸 <b>MULTI-PLAYER STREAMING LINKS</b>\n"
+    "🩸 <b>AD-FREE EXPERIENCE</b>\n"
+    "🩸 <b>UNLIMITED MOVIES &amp; SERIES</b>\n\n"
+    "🌹 <b>CHECK YOUR ACTIVE PLAN BY USING :</b> /myplan\n\n"
+    "‼️ <b>AFTER SENDING A SCREENSHOT PLEASE GIVE US SOME TIME "
+    "TO ADD YOU IN THE PREMIUM LIST.</b>"
+)
+
+def get_premium_main_text(user_mention):
+    return PREMIUM_MAIN_TEXT.format(mention=user_mention)
+
+def get_premium_main_markup():
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton('🤝 Rᴇꜰᴇʀ & Gᴇᴛ Pʀᴇᴍɪᴜᴍ', callback_data='reffff')],
+        [InlineKeyboardButton('🥉 BRONZE', callback_data='premium_page_2'),
+         InlineKeyboardButton('🥈 SILVER', callback_data='premium_page_3')],
+        [InlineKeyboardButton('🥇 GOLD', callback_data='premium_page_4'),
+         InlineKeyboardButton('💖 PLATINUM', callback_data='premium_page_5')],
+        [InlineKeyboardButton('💎 DIAMOND', callback_data='premium_page_6'),
+         InlineKeyboardButton('🤦 OTHER', callback_data='premium_page_7')],
+        [InlineKeyboardButton('GET ꜰREE TRAIL ꜰOR 5 MINUTES ☺️', callback_data='get_free_trial')],
+        [InlineKeyboardButton('⇋ BACK TO HOME ⇋', callback_data='start_back')]
+    ])
+
+def get_premium_page_markup(page):
+    p = PREMIUM_PLANS[page - 1]
+    total = len(PREMIUM_PLANS)
+    prev_page = total if page == 1 else page - 1
+    next_page = 1 if page == total else page + 1
+    is_other_plan = (page == total)
+    is_free_trial = (page == 1)
+    if is_other_plan:
+        buy_button = InlineKeyboardButton(p["btn"], url=CONTACT_LINK)
+    elif is_free_trial:
+        buy_button = InlineKeyboardButton(p["btn"], callback_data='get_free_trial')
+    else:
+        buy_button = InlineKeyboardButton(p["btn"], callback_data=f'pay_method_{page}')
+    return InlineKeyboardMarkup([
+        [buy_button],
+        [InlineKeyboardButton('‹ Back', callback_data=f'premium_page_{prev_page}'),
+         InlineKeyboardButton(f'{page} / {total}', callback_data='premium_page_noop'),
+         InlineKeyboardButton('Next ›', callback_data=f'premium_page_{next_page}')],
+        [InlineKeyboardButton('⇆ Back ⇆', callback_data='premium_info')]
+    ])
+
+def get_payment_method_markup(page):
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton('💵 Pay via UPI ID', callback_data=f'pay_upi_{page}')],
+        [InlineKeyboardButton('📸 Scan QR Code', callback_data=f'pay_qr_{page}')],
+        [InlineKeyboardButton('⇆ Back ⇆', callback_data=f'premium_page_{page}')]
+    ])
+
+def get_pay_info_text(user_mention, via_upi=True):
+    text = (
+        f"👋 ʜᴇʏ {user_mention},\n\n"
+        f"PAY AMMOUNT ACCORDING TO YOUR PLAN AND ENJOY PREMIUM MEMBERSHIP !\n\n"
+    )
+    if via_upi:
+        text += f"💲 UPI ID - {UPI_ID}\n\n"
+    text += "‼️ MUST SEND SCREENSHOT AFTER PAYMENT."
+    return text
+
+def get_start_buttons(bot_username):
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton('🔰 ᴀᴅᴅ ᴍᴇ ᴛᴏ ʏᴏᴜʀ ɢʀᴏᴜᴘ 🔰', url=f'http://t.me/{bot_username}?startgroup=true')],
+        [InlineKeyboardButton('✨ ʀᴇꜰᴇʀ & ɢᴇᴛ ᴘʀᴇᴍɪᴜᴍ ✨', callback_data='reffff')],
+        [InlineKeyboardButton('🔮 ꜰᴇᴀᴛᴜʀᴇ', callback_data='feature_menu'),
+         InlineKeyboardButton('❤️ ᴀʙᴏᴜᴛ', callback_data='about')],
+        [InlineKeyboardButton('ꜱᴜᴘᴘᴏʀᴛ ✨', callback_data='support_menu')],
+        [InlineKeyboardButton('🎟 ᴜᴘɢʀᴀᴅᴇ', callback_data="premium_info")]
+    ])
+
+def get_support_buttons():
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton('🔥 Movie Update Notification 🔥', url=MOVIE_UPDATE_LINK)],
+        [InlineKeyboardButton('🎞 Movie Group', url=MOVIE_GROUP_LINK),
+         InlineKeyboardButton('☸️ Backup', url=BACKUP_CHANNEL_LINK)],
+        [InlineKeyboardButton('⬅️ Back', callback_data='start_back'),
+         InlineKeyboardButton('➤ Contact', url=CONTACT_LINK)]
+    ])
+
+# ---------- Premium callbacks (pages, payment, QR) ----------
+async def _edit_premium(query, text, markup):
+    if query.message.photo:
+        await query.message.edit_caption(text, reply_markup=markup, parse_mode=enums.ParseMode.HTML)
+    else:
+        await query.message.edit_text(text, reply_markup=markup, parse_mode=enums.ParseMode.HTML, disable_web_page_preview=True)
+
+@Client.on_callback_query(filters.regex(r"^(premium_info|premium_page_\d+|premium_page_noop|pay_method_\d+|pay_upi_\d+|pay_qr_\d+)$"))
+async def premium_cb(client, query):
+    d = query.data
+    mention = query.from_user.mention
+    if d == "premium_page_noop":
+        return await query.answer()
+    try:
+        if d == "premium_info":
+            await _edit_premium(query, get_premium_main_text(mention), get_premium_main_markup())
+        elif d.startswith("premium_page_"):
+            page = int(d.split("_")[-1])
+            await _edit_premium(query, get_premium_page_text(page, mention), get_premium_page_markup(page))
+        elif d.startswith("pay_method_"):
+            page = int(d.split("_")[-1])
+            await _edit_premium(query, get_pay_info_text(mention, via_upi=False), get_payment_method_markup(page))
+        elif d.startswith("pay_upi_"):
+            page = int(d.split("_")[-1])
+            await _edit_premium(query, get_pay_info_text(mention, via_upi=True), get_payment_method_markup(page))
+        elif d.startswith("pay_qr_"):
+            page = int(d.split("_")[-1])
+            caption = get_pay_info_text(mention, via_upi=False)
+            markup = get_payment_method_markup(page)
+            if query.message.photo:
+                await query.message.edit_media(
+                    InputMediaPhoto(QR_CODE_IMAGE, caption=caption, parse_mode=enums.ParseMode.HTML),
+                    reply_markup=markup
+                )
+            else:
+                await query.message.delete()
+                await client.send_photo(
+                    chat_id=query.message.chat.id,
+                    photo=QR_CODE_IMAGE,
+                    caption=caption,
+                    reply_markup=markup,
+                    parse_mode=enums.ParseMode.HTML
+                )
+    except Exception as e:
+        logger.error(f"Premium callback error: {e}")
+    await query.answer()
 
 @Client.on_message(filters.command("start") & filters.incoming)
 async def start(client, message):
@@ -184,10 +364,10 @@ async def start(client, message):
         if fromuse == 100:
             referdb.add_refer_points(user_id, 0) 
             await message.reply_text(f"🎉 𝗖𝗼𝗻𝗴𝗿𝗮𝘁𝘂𝗹𝗮𝘁𝗶𝗼𝗻𝘀! 𝗬𝗼𝘂 𝘄𝗼𝗻 𝟭𝟬 𝗥𝗲𝗳𝗲𝗿𝗿𝗮𝗹 𝗽𝗼𝗶𝗻𝘁 𝗯𝗲𝗰𝗮𝘂𝘀𝗲 𝗬𝗼𝘂 𝗵𝗮𝘃𝗲 𝗯𝗲𝗲𝗻 𝗦𝘂𝗰𝗰𝗲𝘀𝘀𝗳𝘂𝗹𝗹𝘆 𝗜𝗻𝘃𝗶𝘁𝗲𝗱 ☞ {uss.mention}!")		    
-            await message.reply_text(user_id, f"You have been successfully invited by {message.from_user.mention}!") 	
+            await client.send_message(user_id, f"You have been successfully invited by {message.from_user.mention}!") 	
             seconds = 2592000
             if seconds > 0:
-                expiry_time = datetime.datetime.now() + datetime.timedelta(seconds=seconds)
+                expiry_time = datetime.now() + timedelta(seconds=seconds)
                 user_data = {"id": user_id, "expiry_time": expiry_time}  # Using "id" instead of "user_id"  
                 await db.update_user(user_data)  # Use the update_user method to update or insert user data		    
                 await client.send_message(
@@ -203,17 +383,11 @@ async def start(client, message):
         return
         
     if len(message.command) == 2 and message.command[1] in ["premium"]:
-        buttons = [[
-                    InlineKeyboardButton('📲 ꜱᴇɴᴅ ᴘᴀʏᴍᴇɴᴛ ꜱᴄʀᴇᴇɴꜱʜᴏᴛ', url=OWNER_LNK)
-                  ],[
-                    InlineKeyboardButton('❌ ᴄʟᴏꜱᴇ ❌', callback_data='close_data')
-                  ]]
-        reply_markup = InlineKeyboardMarkup(buttons)
-        await message.reply_photo(
-            photo=(SUBSCRIPTION),
-            caption=script.PREPLANS_TXT.format(message.from_user.mention, OWNER_UPI_ID, QR_CODE),
-            reply_markup=reply_markup,
-            parse_mode=enums.ParseMode.HTML
+        await message.reply_text(
+            get_premium_main_text(message.from_user.mention),
+            reply_markup=get_premium_main_markup(),
+            parse_mode=enums.ParseMode.HTML,
+            disable_web_page_preview=True
         )
         return  
     
