@@ -63,27 +63,108 @@ class Media2(Document):
         collection_name = COLLECTION_NAME
 
 
-async def check_db_size(db):
+# ---------------------------------------------------------
+# Extra databases (3rd, 4th, ...) - built from DATABASE_URI3..6
+# ---------------------------------------------------------
+def _make_media_class(instance_obj, class_name):
+    @instance_obj.register
+    class _Media(Document):
+        file_id = fields.StrField(attribute="_id")
+        file_ref = fields.StrField(allow_none=True)
+        file_name = fields.StrField(required=True)
+        file_size = fields.IntField(required=True)
+        file_type = fields.StrField(allow_none=True)
+        mime_type = fields.StrField(allow_none=True)
+        caption = fields.StrField(allow_none=True)
+
+        class Meta:
+            indexes = ("$file_name",)
+            collection_name = COLLECTION_NAME
+
+    _Media.__name__ = class_name
+    _Media.__qualname__ = class_name
+    return _Media
+
+
+# Lists used everywhere else. Order = order in which DBs get filled.
+ALL_MEDIA = [Media]          # Media model of every active database
+ALL_DBS = [db]               # raw database object of every active database
+if MULTIPLE_DB:
+    ALL_MEDIA.append(Media2)
+    ALL_DBS.append(db2)
+    for _i, _uri in enumerate(EXTRA_DATABASE_URIS, start=3):
+        try:
+            _client = AsyncIOMotorClient(_uri)
+            _db = _client[DATABASE_NAME]
+            _instance = Instance.from_db(_db)
+            _media_cls = _make_media_class(_instance, f"Media{_i}")
+            globals()[f"client{_i}"] = _client
+            globals()[f"db{_i}"] = _db
+            globals()[f"instance{_i}"] = _instance
+            globals()[f"Media{_i}"] = _media_cls
+            ALL_MEDIA.append(_media_cls)
+            ALL_DBS.append(_db)
+        except Exception as e:
+            logger.error(f"Could not set up database #{_i}, skipping it: {e}")
+
+# Size cache per database (keyed by position in ALL_DBS)
+_size_cache = {}
+
+
+async def check_db_size(db_obj=None):
+    """Return size (MB) of the given database (default: primary). Cached for 10 min."""
+    target = db if db_obj is None or not hasattr(db_obj, "command") else db_obj
     try:
         now = datetime.utcnow()
-        cache_stale_by_time = _db_stats_cache["timestamp"] is None or (
-            now - _db_stats_cache["timestamp"] > timedelta(minutes=10)
-        )
-        refresh_if_size_threshold = _db_stats_cache["primary_size"] >= 10.0
-        if not cache_stale_by_time and not refresh_if_size_threshold:
-            return _db_stats_cache["primary_size"]
-        stats = await db.command("dbstats")
-        db_logical_size = stats["dataSize"]
-        db_index_size = stats["indexSize"]
-        db_logical_size_mb = db_logical_size / (1024 * 1024)
-        db_index_size_mb = db_index_size / (1024 * 1024)
-        db_size_mb = db_logical_size_mb + db_index_size_mb
-        _db_stats_cache["primary_size"] = db_size_mb
-        _db_stats_cache["timestamp"] = now
+        cached = _size_cache.get(id(target))
+        if cached is not None:
+            stale = now - cached["timestamp"] > timedelta(minutes=10)
+            if not stale and cached["size"] < 10.0:
+                return cached["size"]
+        stats = await target.command("dbstats")
+        db_size_mb = (stats["dataSize"] + stats["indexSize"]) / (1024 * 1024)
+        _size_cache[id(target)] = {"timestamp": now, "size": db_size_mb}
+        if target is db:
+            _db_stats_cache["primary_size"] = db_size_mb
+            _db_stats_cache["timestamp"] = now
         return db_size_mb
     except Exception as e:
         print(f"Error Checking Database Size: {e}")
         return 0
+
+
+async def pick_save_target():
+    """First database that still has space (< 407 MB); the last one if all are full."""
+    for idx, (m, d) in enumerate(zip(ALL_MEDIA, ALL_DBS)):
+        if idx == len(ALL_MEDIA) - 1:
+            return m, idx
+        if await check_db_size(d) < 407:
+            return m, idx
+    return Media, 0
+
+
+async def delete_by_file_id(file_id):
+    """Delete one file by _id from whichever database holds it."""
+    result = None
+    for m in ALL_MEDIA:
+        result = await m.collection.delete_one({"_id": file_id})
+        if result.deleted_count:
+            return result
+    return result
+
+
+async def delete_by_meta(file_name, file_size, mime_type):
+    """Delete files matching name/size/mime from the first database that has them."""
+    result = None
+    for m in ALL_MEDIA:
+        result = await m.collection.delete_many({
+            "file_name": file_name,
+            "file_size": file_size,
+            "mime_type": mime_type,
+        })
+        if result.deleted_count:
+            return result
+    return result
 
 
 async def save_file(media):
@@ -97,19 +178,20 @@ async def save_file(media):
     target_db = "Primary"
     if MULTIPLE_DB:
         try:
-            exists = await Media.count_documents({"file_id": file_id}, limit=1)
-            if exists:
-                logger.info(f"[SKIP] '{file_name}' already in Primary DB.")
-                return False, 0
-            primary_db_size = await check_db_size(db)
-            if primary_db_size >= 407:
-                saveMedia = Media2
-                target_db = "Secondary"
-                logger.warning("Switching to Secondary DB due to size threshold.")
+            for m in ALL_MEDIA:
+                if await m.count_documents({"file_id": file_id}, limit=1):
+                    logger.info(f"[SKIP] '{file_name}' already exists in DB.")
+                    return False, 0
+            saveMedia, _idx = await pick_save_target()
+            if _idx > 0:
+                target_db = f"DB #{_idx + 1}"
+                logger.warning(f"Switching to {target_db} due to size threshold.")
         except Exception as e:
             logger.error(
                 "Error during MULTIPLE_DB check; defaulting to primary DB.", exc_info=e
             )
+            saveMedia = Media
+            target_db = "Primary"
     try:
         record = saveMedia(
             file_id=file_id,
@@ -189,14 +271,12 @@ async def get_search_results(chat_id, query, file_type=None, max_results=None, o
     # The rest of the function remains the same, using parallel queries.
     if ULTRA_FAST_MODE:
         limit = max_results + 1
-        find_tasks = [Media.find(filter_mongo).sort("$natural", -1).skip(offset).limit(limit).to_list(length=limit)]
-        if MULTIPLE_DB:
-            find_tasks.append(Media2.find(filter_mongo).sort("$natural", -1).skip(offset).limit(limit).to_list(length=limit))
+        find_tasks = [m.find(filter_mongo).sort("$natural", -1).skip(offset).limit(limit).to_list(length=limit) for m in ALL_MEDIA]
         
         results = await asyncio.gather(*find_tasks)
-        files = results[0]
-        if MULTIPLE_DB and len(results) > 1:
-            files.extend(results[1])
+        files = list(results[0])
+        for _r in results[1:]:
+            files.extend(_r)
         
         files = files[:limit]
 
@@ -207,22 +287,18 @@ async def get_search_results(chat_id, query, file_type=None, max_results=None, o
         next_offset = offset + len(files) if has_next_page else ""
         total_results = offset + len(files) + (1 if has_next_page else 0)
     else:
-        count_tasks = [Media.count_documents(filter_mongo)]
-        find_tasks = [Media.find(filter_mongo).sort("$natural", -1).skip(offset).limit(max_results).to_list(length=max_results)]
+        count_tasks = [m.count_documents(filter_mongo) for m in ALL_MEDIA]
+        find_tasks = [m.find(filter_mongo).sort("$natural", -1).skip(offset).limit(max_results).to_list(length=max_results) for m in ALL_MEDIA]
 
-        if MULTIPLE_DB:
-            count_tasks.append(Media2.count_documents(filter_mongo))
-            find_tasks.append(Media2.find(filter_mongo).sort("$natural", -1).skip(offset).limit(max_results).to_list(length=max_results))
-        
         count_results, find_results = await asyncio.gather(
             asyncio.gather(*count_tasks),
             asyncio.gather(*find_tasks)
         )
         
         total_results = sum(count_results)
-        files = find_results[0]
-        if MULTIPLE_DB and len(find_results) > 1:
-            files.extend(find_results[1])
+        files = list(find_results[0])
+        for _r in find_results[1:]:
+            files.extend(_r)
         
         files = files[:max_results]
         
@@ -250,14 +326,10 @@ async def get_bad_files(query, file_type=None):
         filter = {'file_name': regex}
     if file_type:
         filter['file_type'] = file_type
-    cursor1 = Media.find(filter).sort('$natural', -1)
-    files1 = await cursor1.to_list(length=(await Media.count_documents(filter)))
-    if MULTIPLE_DB:
-        cursor2 = Media2.find(filter).sort('$natural', -1)
-        files2 = await cursor2.to_list(length=(await Media2.count_documents(filter)))
-        files = files1 + files2
-    else:
-        files = files1
+    files = []
+    for m in ALL_MEDIA:
+        cursor = m.find(filter).sort('$natural', -1)
+        files.extend(await cursor.to_list(length=(await m.count_documents(filter))))
     total_results = len(files)
     return files, total_results
 
@@ -265,9 +337,7 @@ async def get_bad_files(query, file_type=None):
 async def get_file_details(query):
     filter = {"file_id": query}
     
-    tasks = [Media.find(filter).to_list(length=1)]
-    if MULTIPLE_DB:
-        tasks.append(Media2.find(filter).to_list(length=1))
+    tasks = [m.find(filter).to_list(length=1) for m in ALL_MEDIA]
         
     results = await asyncio.gather(*tasks)
     
@@ -316,11 +386,9 @@ def unpack_new_file_id(new_file_id):
 async def dreamxbotz_fetch_media(limit: int) -> List[dict]:
     try:
         if MULTIPLE_DB:
-            db_size = await check_db_size(Media)
-            if db_size > 407:
-                cursor = Media2.find().sort("$natural", -1).limit(limit)
-                files = await cursor.to_list(length=limit)
-                return files
+            target_media, _idx = await pick_save_target()
+            cursor = target_media.find().sort("$natural", -1).limit(limit)
+            return await cursor.to_list(length=limit)
         cursor = Media.find().sort("$natural", -1).limit(limit)
         files = await cursor.to_list(length=limit)
         return files
