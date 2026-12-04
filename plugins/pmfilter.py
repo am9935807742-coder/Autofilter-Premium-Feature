@@ -1443,11 +1443,14 @@ async def cb_handler(client: Client, query: CallbackQuery):
         buttons = [[
                     InlineKeyboardButton('🔰 ᴀᴅᴅ ᴍᴇ ᴛᴏ ʏᴏᴜʀ ɢʀᴏᴜᴘ 🔰', url=f'http://telegram.me/{temp.U_NAME}?startgroup=true')
                 ],[
-                    InlineKeyboardButton(' ʜᴇʟᴘ 📢', callback_data='help'),
-                    InlineKeyboardButton(' ᴀʙᴏᴜᴛ 📖', callback_data='about')
+                    InlineKeyboardButton('✨ ʀᴇꜰᴇʀ & ɢᴇᴛ ᴘʀᴇᴍɪᴜᴍ ✨', callback_data='reffff')
                 ],[
-                    InlineKeyboardButton('ᴛᴏᴘ sᴇᴀʀᴄʜɪɴɢ ⭐', callback_data="topsearch"),
-                     InlineKeyboardButton('ᴜᴘɢʀᴀᴅᴇ 🎟', callback_data="premium_info"),
+                    InlineKeyboardButton('🔮 ꜰᴇᴀᴛᴜʀᴇ', callback_data='help'),
+                    InlineKeyboardButton('❤️ ᴀʙᴏᴜᴛ', callback_data='about')
+                ],[
+                    InlineKeyboardButton('ꜱᴜᴘᴘᴏʀᴛ ✨', callback_data='support')
+                ],[
+                    InlineKeyboardButton('🎟 ᴜᴘɢʀᴀᴅᴇ', callback_data='premium_info')
                 ]]
         reply_markup = InlineKeyboardMarkup(buttons)
         current_time = datetime.now(pytz.timezone(TIMEZONE))
@@ -1497,6 +1500,24 @@ async def cb_handler(client: Client, query: CallbackQuery):
             parse_mode=enums.ParseMode.HTML
         )
 
+    elif query.data == "support":
+        buttons = [[
+            InlineKeyboardButton('🔥 ᴍᴏᴠɪᴇ ᴜᴘᴅᴀᴛᴇ ɴᴏᴛɪꜰɪᴄᴀᴛɪᴏɴ 🔥', url=MOVIE_UPDATE_LNK)
+        ],[
+            InlineKeyboardButton('🎞 ᴍᴏᴠɪᴇ ɢʀᴏᴜᴘ', url=MOVIE_GRP_LNK),
+            InlineKeyboardButton('☸️ ʙᴀᴄᴋᴜᴘ', url=BACKUP_LNK)
+        ],[
+            InlineKeyboardButton('⬅️ ʙᴀᴄᴋ', callback_data='start'),
+            InlineKeyboardButton('➤ ᴄᴏɴᴛᴀᴄᴛ', url=CONTACT_LNK)
+        ]]
+        reply_markup = InlineKeyboardMarkup(buttons)
+        await query.message.edit_text(
+            text=script.CHANNELS,
+            reply_markup=reply_markup,
+            disable_web_page_preview=True,
+            parse_mode=enums.ParseMode.HTML
+        )
+
     elif query.data == "help":
         buttons = [[
             InlineKeyboardButton('⇋ ʙᴀᴄᴋ ᴛᴏ ʜᴏᴍᴇ ⇋', callback_data='start')
@@ -1510,10 +1531,7 @@ async def cb_handler(client: Client, query: CallbackQuery):
 
     elif query.data == "about":
         buttons = [[
-            InlineKeyboardButton('‼️ ᴅɪꜱᴄʟᴀɪᴍᴇʀ ‼️', callback_data='disclaimer'),
-            InlineKeyboardButton ('🪔 sᴏᴜʀᴄᴇ', callback_data='source'),
-        ],[
-            InlineKeyboardButton('ᴅᴏɴᴀᴛɪᴏɴ 💰', callback_data='donation'),
+            InlineKeyboardButton('‼️ ᴅɪꜱᴄʟᴀɪᴍᴇʀ ‼️', callback_data='disclaimer')
         ],[
             InlineKeyboardButton('⇋ ʙᴀᴄᴋ ᴛᴏ ʜᴏᴍᴇ ⇋', callback_data='start')
         ]]
@@ -1588,10 +1606,18 @@ async def cb_handler(client: Client, query: CallbackQuery):
     elif query.data == "premium_info":
         try:
             btn = [[
-                InlineKeyboardButton('• ʙᴜʏ ᴘʀᴇᴍɪᴜᴍ •', callback_data='buy_info'),
+                InlineKeyboardButton('🤝 ʀᴇꜰᴇʀ & ɢᴇᴛ ᴘʀᴇᴍɪᴜᴍ', callback_data='reffff')
             ],[
-                InlineKeyboardButton('• ʀᴇꜰᴇʀ ꜰʀɪᴇɴᴅꜱ', callback_data='reffff'),
-                InlineKeyboardButton('ꜰʀᴇᴇ ᴛʀɪᴀʟ •', callback_data='give_trial')
+                InlineKeyboardButton('🥉 BRONZE', callback_data='plan_bronze'),
+                InlineKeyboardButton('🥈 SILVER', callback_data='plan_silver')
+            ],[
+                InlineKeyboardButton('🥇 GOLD', callback_data='plan_gold'),
+                InlineKeyboardButton('💖 PLATINUM', callback_data='plan_platinum')
+            ],[
+                InlineKeyboardButton('💎 DIAMOND', callback_data='plan_diamond'),
+                InlineKeyboardButton('🤴 OTHER', callback_data='plan_other')
+            ],[
+                InlineKeyboardButton('ɢᴇᴛ ꜰʀᴇᴇ ᴛʀᴀɪʟ ꜰᴏʀ 5 ᴍɪɴᴜᴛᴇꜱ ☺️', callback_data='give_trial')
             ],[
                 InlineKeyboardButton('⇋ ʙᴀᴄᴋ ᴛᴏ ʜᴏᴍᴇ ⇋', callback_data='start')
             ]]
@@ -1605,6 +1631,30 @@ async def cb_handler(client: Client, query: CallbackQuery):
         except Exception as e:
             logging.exception("Exception in 'premium_info' callback")
 
+    elif query.data.startswith("plan_"):
+        try:
+            plans = {
+                "bronze":   ("🥉 BRONZE",   "10 ₹", "07 ᴅᴀʏꜱ"),
+                "silver":   ("🥈 SILVER",   "20 ₹", "15 ᴅᴀʏꜱ"),
+                "gold":     ("🥇 GOLD",     "40 ₹", "30 ᴅᴀʏꜱ"),
+                "platinum": ("💖 PLATINUM", "55 ₹", "45 ᴅᴀʏꜱ"),
+                "diamond":  ("💎 DIAMOND",  "75 ₹", "60 ᴅᴀʏꜱ"),
+                "other":    ("🤴 OTHER",    "ᴄᴏɴᴛᴀᴄᴛ ᴏᴡɴᴇʀ", "ᴄᴜꜱᴛᴏᴍ"),
+            }
+            name, price, validity = plans[query.data.split("_", 1)[1]]
+            btn = [[
+                InlineKeyboardButton('• ꜱᴇɴᴅ ᴘᴀʏᴍᴇɴᴛ ꜱᴄʀᴇᴇɴꜱʜᴏᴛ •', url=OWNER_LNK)
+            ],[
+                InlineKeyboardButton('⇋ ʙᴀᴄᴋ ⇋', callback_data='premium_info')
+            ]]
+            await client.edit_message_media(
+                chat_id=query.message.chat.id,
+                message_id=query.message.id,
+                media=InputMediaPhoto(media=SUBSCRIPTION, caption=script.PLAN_TXT.format(name, price, validity, OWNER_UPI_ID), parse_mode=enums.ParseMode.HTML),
+                reply_markup=InlineKeyboardMarkup(btn)
+            )
+        except Exception as e:
+            logging.exception("Exception in 'plan_' callback")
 
     elif query.data == "buy_info":
         try:
