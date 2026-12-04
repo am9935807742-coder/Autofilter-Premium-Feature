@@ -3,7 +3,7 @@ from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from pyrogram.errors.exceptions.bad_request_400 import MessageTooLong, PeerIdInvalid
 from info import ADMINS,MULTIPLE_DB, LOG_CHANNEL, OWNER_LNK, MELCOW_PHOTO
 from database.users_chats_db import db, db2
-from database.ia_filterdb import Media, Media2, db as db_stats, db2 as db2_stats
+from database.ia_filterdb import Media, Media2, ALL_MEDIA, ALL_DBS, db as db_stats, db2 as db2_stats
 from utils import get_size, temp, get_settings, get_readable_time
 from Script import script
 from pyrogram.errors import ChatAdminRequired
@@ -179,10 +179,24 @@ async def get_stats(bot, message):
         db2stats = await db2_stats.command("dbStats")
         db2_size = db2stats['dataSize'] + db2stats['indexSize']
         free2 = DB_SIZE - db2_size
+        total_files = int(file1) + int(file2)
+        extra_txt = ""
+        for _n in range(2, len(ALL_MEDIA)):
+            try:
+                _files = await ALL_MEDIA[_n].count_documents()
+                _st = await ALL_DBS[_n].command("dbStats")
+                _sz = _st['dataSize'] + _st['indexSize']
+                total_files += int(_files)
+                extra_txt += (f"\n<b>🗳 ᴅᴀᴛᴀʙᴀsᴇ {_n + 1}</b>\n"
+                              f"├⋟ ᴀʟʟ ꜰɪʟᴇs ⋟ <code>{_files}</code>\n"
+                              f"├⋟ ꜱɪᴢᴇ ⋟ <code>{get_size(_sz)}</code>\n"
+                              f"├⋟ ꜰʀᴇᴇ ⋟ <code>{get_size(DB_SIZE - _sz)}</code>\n")
+            except Exception as e:
+                extra_txt += f"\n<b>🗳 ᴅᴀᴛᴀʙᴀsᴇ {_n + 1}</b> ⋟ error: <code>{e}</code>\n"
         await msg.edit(script.MULTI_STATUS_TXT.format(
             total_users, totl_chats, premium, file1, get_size(db_size), get_size(free),
-            file2, get_size(db2_size), get_size(free2), uptime, ram, cpu, (int(file1) + int(file2))
-            ))
+            file2, get_size(db2_size), get_size(free2), uptime, ram, cpu, total_files
+            ) + extra_txt)
     except Exception as e:
        print(f"Error In stats :- {e}")        
 
