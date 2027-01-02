@@ -778,4 +778,3 @@ async def check_all_databases():
     logger.info(f"PASSED: {passed}")
     logger.info(f"FAILED: {failed}")
     logger.info("========== DATABASE HEALTH CHECK END ==========")
-    
