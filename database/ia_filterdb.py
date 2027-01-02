@@ -207,30 +207,29 @@ async def save_file(media):
     saveMedia = Media
     target_db = "Primary"
 
-    if MULTIPLE_DB:
-        try:
-            for m in ALL_MEDIA:
-                if await m.count_documents({"file_id": file_id}, limit=1):
-                    logger.info(
-                        f"[SKIP] '{file_name}' already exists in DB."
-                    )
-                    return False, 0
+    # Always check every configured database, even in single-DB mode.
+    # This keeps manual indexing and auto-indexing idempotent.
+    try:
+        for m in ALL_MEDIA:
+            if await m.count_documents({"file_id": file_id}, limit=1):
+                logger.info(
+                    f"[SKIP] '{file_name}' already exists in DB."
+                )
+                return False, 0
 
+        if MULTIPLE_DB:
             saveMedia, _idx = await pick_save_target()
-
             if _idx > 0:
                 target_db = f"DB #{_idx + 1}"
                 logger.warning(
                     f"Switching to {target_db} due to size threshold."
                 )
-
-        except Exception as e:
-            logger.error(
-                "Error during MULTIPLE_DB check; defaulting to primary DB.",
-                exc_info=e
-            )
-            saveMedia = Media
-            target_db = "Primary"
+    except Exception as e:
+        logger.error(
+            "Error while checking configured databases before saving.",
+            exc_info=e
+        )
+        return False, 3
 
     try:
         record = saveMedia(
@@ -426,6 +425,108 @@ async def get_search_results(
             next_offset = ""
 
     return files, next_offset, total_results
+
+
+async def get_title_suggestions(query, limit_per_db=5000, max_titles=40):
+    """Return distinct movie/series titles matching a partial user query."""
+    query = re.sub(r"\s+", " ", (query or "").strip())
+    if not query:
+        return []
+
+    series_markers = re.compile(
+        r"\b(?:S\s*\d{1,2}(?:\s*E\s*\d{1,3})?|Season\s*\d{1,2}|Episode\s*\d{1,3})\b",
+        re.IGNORECASE,
+    )
+    cut_markers = re.compile(
+        r"\b(?:S\s*\d{1,2}(?:\s*E\s*\d{1,3})?|Season\s*\d{1,2}|Episode\s*\d{1,3}|(?:19|20)\d{2}|360p|480p|540p|720p|1080p|1440p|2160p|4k|WEB[- ]?DL|WEBRip|BluRay|HDRip|HEVC)\b",
+        re.IGNORECASE,
+    )
+
+    # Short input such as "Qn" should still bring up titles beginning with Q.
+    short_query = len(query) <= 3
+    search_patterns = [query]
+    if short_query and len(query) > 1:
+        search_patterns.append(query[0])
+
+    title_map = {}
+    for search_text in search_patterns:
+        words = [re.escape(word) for word in search_text.split()]
+        pattern = re.compile(r".*".join(words), re.IGNORECASE)
+        for model in ALL_MEDIA:
+            try:
+                cursor = model.collection.find(
+                    {"file_name": pattern}, {"file_name": 1}
+                ).limit(limit_per_db)
+                async for doc in cursor:
+                    filename = str(doc.get("file_name") or "").strip()
+                    if not filename:
+                        continue
+                    marker = cut_markers.search(filename)
+                    title = filename[:marker.start()] if marker else re.sub(r"\.[A-Za-z0-9]{2,5}$", "", filename)
+                    title = re.sub(r"[._()\[\]{}]+", " ", title)
+                    title = re.sub(r"\s+", " ", title).strip(" -_.,")
+                    if len(title) < 2:
+                        continue
+
+                    if short_query:
+                        # Prefer the full typed prefix; the first-letter fallback
+                        # is intentionally broad for small typos like Qn -> Queen.
+                        if not title.casefold().startswith(search_text.casefold()):
+                            continue
+                    elif not pattern.search(title):
+                        continue
+
+                    key = title.casefold()
+                    is_series = bool(series_markers.search(filename))
+                    current = title_map.get(key)
+                    if current is None:
+                        title_map[key] = {
+                            "title": title,
+                            "kind": "Series" if is_series else "Movie",
+                        }
+                    elif is_series:
+                        current["kind"] = "Series"
+            except Exception:
+                logger.exception("Could not build title suggestions from a database")
+        if title_map:
+            break
+
+    values = sorted(title_map.values(), key=lambda item: item["title"].casefold())
+    return values[:max_titles]
+
+
+async def get_title_search_results(chat_id, title, max_results=None, offset=0):
+    """Search only files whose filename starts with the selected title."""
+    if chat_id is not None:
+        settings = await get_settings(int(chat_id))
+        if max_results is None:
+            max_results = 10 if settings.get("max_btn") else int(MAX_B_TN)
+    if max_results is None:
+        max_results = int(MAX_B_TN)
+
+    escaped = re.escape(re.sub(r"\s+", " ", title.strip()))
+    exact_title = re.compile(r"^" + escaped + r"(?:\s|$|\(|\[|\.)", re.IGNORECASE)
+    filter_mongo = {"file_name": exact_title}
+
+    count_tasks = [model.count_documents(filter_mongo) for model in ALL_MEDIA]
+    find_tasks = [
+        model.find(filter_mongo).sort("$natural", -1).skip(offset)
+        .limit(max_results + 1).to_list(length=max_results + 1)
+        for model in ALL_MEDIA
+    ]
+    counts, results = await asyncio.gather(
+        asyncio.gather(*count_tasks), asyncio.gather(*find_tasks)
+    )
+    total = sum(counts)
+    files = []
+    for result in results:
+        files.extend(result)
+    files = files[:max_results + 1]
+    has_next = len(files) > max_results
+    if has_next:
+        files = files[:max_results]
+    next_offset = offset + len(files) if has_next else ""
+    return files, next_offset, total
 
 
 async def get_bad_files(query, file_type=None):
